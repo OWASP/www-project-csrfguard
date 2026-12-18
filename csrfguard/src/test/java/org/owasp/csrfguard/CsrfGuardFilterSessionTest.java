@@ -47,9 +47,6 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -70,228 +67,245 @@ class CsrfGuardFilterSessionTest {
 
     @BeforeEach
     void setUp() {
-        mockedCsrfGuard = mockStatic(CsrfGuard.class);
-        mockedCsrfGuard.when(CsrfGuard::getInstance).thenReturn(csrfGuard);
-        when(csrfGuard.isEnabled()).thenReturn(true);
-        when(csrfGuard.isProtectEnabled()).thenReturn(true);
-        when(csrfGuard.isAjaxEnabled()).thenReturn(true);
-        when(csrfGuard.getTokenName()).thenReturn("CSRF-TOKEN");
-        when(csrfGuard.getLogicalSessionExtractor()).thenReturn(extractor);
-        when(csrfGuard.getTokenHolder()).thenReturn(tokenHolder);
-        when(csrfGuard.getTokenService()).thenReturn(new TokenService(csrfGuard));
-        when(csrfGuard.getPrng()).thenReturn(new SecureRandom());
-        when(csrfGuard.getTokenLength()).thenReturn(32);
-        doCallRealMethod().when(csrfGuard).onSessionDestroyed(any(LogicalSession.class));
-        when(extractor.extract(request)).thenAnswer(invocation -> currentSession.get());
-        when(request.getRequestURI()).thenReturn("/session.jsp");
-        when(request.getMethod()).thenReturn("GET");
-        when(request.getHeaders("X-Requested-With"))
+        this.mockedCsrfGuard = mockStatic(CsrfGuard.class);
+        this.mockedCsrfGuard.when(CsrfGuard::getInstance).thenReturn(this.csrfGuard);
+        when(this.csrfGuard.isEnabled()).thenReturn(true);
+        when(this.csrfGuard.isProtectEnabled()).thenReturn(true);
+        when(this.csrfGuard.isAjaxEnabled()).thenReturn(true);
+        when(this.csrfGuard.isRotateEnabled()).thenReturn(true);
+        when(this.csrfGuard.isRotateEnabled(this.request)).thenCallRealMethod();
+        when(this.csrfGuard.getTokenName()).thenReturn("CSRF-TOKEN");
+        when(this.csrfGuard.getLogicalSessionExtractor()).thenReturn(this.extractor);
+        when(this.csrfGuard.getTokenHolder()).thenReturn(this.tokenHolder);
+        when(this.csrfGuard.getTokenService()).thenReturn(new TokenService(this.csrfGuard));
+        when(this.csrfGuard.getPrng()).thenReturn(new SecureRandom());
+        when(this.csrfGuard.getTokenLength()).thenReturn(32);
+        doCallRealMethod().when(this.csrfGuard).onSessionDestroyed(any(LogicalSession.class));
+        when(this.extractor.extract(this.request)).thenAnswer(invocation -> this.currentSession.get());
+        when(this.request.getRequestURI()).thenReturn("/session.jsp");
+        when(this.request.getMethod()).thenReturn("GET");
+        when(this.request.getHeaders("X-Requested-With"))
                 .thenAnswer(invocation -> Collections.enumeration(Collections.singleton("XMLHttpRequest")));
-        currentSession.set(newSession());
+        this.currentSession.set(newSession());
     }
 
     @AfterEach
     void tearDown() {
-        sessionKeys.forEach(tokenHolder::remove);
-        mockedCsrfGuard.close();
+        this.sessionKeys.forEach(this.tokenHolder::remove);
+        this.mockedCsrfGuard.close();
     }
 
     @Test
     void doesNotRecreateTokensAfterSessionInvalidation() throws Exception {
-        final String sessionKey = currentSession.get().getKey();
-        tokenHolder.setMasterToken(sessionKey, "old-token");
+        final String sessionKey = this.currentSession.get().getKey();
+        this.tokenHolder.setMasterToken(sessionKey, "old-token");
 
-        filter.doFilter(request, response, (req, res) -> invalidateCurrentSession());
+        this.filter.doFilter(this.request, this.response, (req, res) -> invalidateCurrentSession());
 
-        assertNull(tokenHolder.getToken(sessionKey));
-        verify(response, never()).setHeader(eq("CSRF-TOKEN"), anyString());
-        verify(extractor, never()).extractOrCreate(any());
+        assertNull(this.tokenHolder.getToken(sessionKey));
+        verify(this.response, never()).setHeader(eq("CSRF-TOKEN"), anyString());
+        verify(this.extractor, never()).extractOrCreate(any());
     }
 
     @Test
     void repeatedSessionInvalidationDoesNotRetainTokens() throws Exception {
         for (int i = 0; i < 100; i++) {
-            currentSession.set(newSession());
-            final String sessionKey = currentSession.get().getKey();
-            tokenHolder.setMasterToken(sessionKey, "old-token");
+            this.currentSession.set(newSession());
+            final String sessionKey = this.currentSession.get().getKey();
+            this.tokenHolder.setMasterToken(sessionKey, "old-token");
 
-            filter.doFilter(request, response, (req, res) -> invalidateCurrentSession());
+            this.filter.doFilter(this.request, this.response, (req, res) -> invalidateCurrentSession());
 
-            assertNull(tokenHolder.getToken(sessionKey));
+            assertNull(this.tokenHolder.getToken(sessionKey));
         }
     }
 
     @Test
     void usesReplacementSessionAfterInvalidation() throws Exception {
-        final String oldKey = currentSession.get().getKey();
-        tokenHolder.setMasterToken(oldKey, "old-token");
+        final String oldKey = this.currentSession.get().getKey();
+        this.tokenHolder.setMasterToken(oldKey, "old-token");
         final LogicalSession replacement = newSession();
 
-        filter.doFilter(request, response, (req, res) -> {
+        this.filter.doFilter(this.request, this.response, (req, res) -> {
             invalidateCurrentSession();
-            currentSession.set(replacement);
+            this.currentSession.set(replacement);
         });
 
-        assertNull(tokenHolder.getToken(oldKey));
-        assertNotNull(tokenHolder.getToken(replacement.getKey()));
-        final String replacementToken = tokenHolder.getToken(replacement.getKey()).getMasterToken();
-        verify(response).setHeader(eq("CSRF-TOKEN"), contains(replacementToken));
+        assertNull(this.tokenHolder.getToken(oldKey));
+        assertNotNull(this.tokenHolder.getToken(replacement.getKey()));
+        final String replacementToken = this.tokenHolder.getToken(replacement.getKey()).getMasterToken();
+        verify(this.response).setHeader(eq("CSRF-TOKEN"), contains(replacementToken));
     }
 
     @Test
     void usesCurrentKeyAfterSessionIdChanges() throws Exception {
-        final LogicalSession session = currentSession.get();
+        final LogicalSession session = this.currentSession.get();
         final String oldKey = session.getKey();
         final String newKey = UUID.randomUUID().toString();
-        sessionKeys.add(newKey);
-        tokenHolder.setMasterToken(oldKey, "old-token");
+        this.sessionKeys.add(newKey);
 
-        filter.doFilter(request, response, (req, res) -> {
-            tokenHolder.remove(oldKey);
-            when(session.getKey()).thenReturn(newKey);
-        });
+        this.filter.doFilter(this.request, this.response, (req, res) -> when(session.getKey()).thenReturn(newKey));
 
-        assertNull(tokenHolder.getToken(oldKey));
-        assertNotNull(tokenHolder.getToken(newKey));
+        assertNull(this.tokenHolder.getToken(oldKey));
+        final String token = this.tokenHolder.getToken(newKey).getMasterToken();
+        verify(this.response).setHeader(eq("CSRF-TOKEN"), contains(token));
     }
 
     @Test
     void createsTokensForAnActiveSessionOnAnUnprotectedPage() throws Exception {
         final FilterChain chain = mock(FilterChain.class);
 
-        filter.doFilter(request, response, chain);
+        this.filter.doFilter(this.request, this.response, chain);
 
-        assertNotNull(tokenHolder.getToken(currentSession.get().getKey()));
-        verify(chain).doFilter(eq(request), any(HttpServletResponse.class));
-        verify(response).setHeader(eq("CSRF-TOKEN"), anyString());
+        assertNotNull(this.tokenHolder.getToken(this.currentSession.get().getKey()));
+        verify(chain).doFilter(eq(this.request), any(HttpServletResponse.class));
+        verify(this.response).setHeader(eq("CSRF-TOKEN"), anyString());
     }
 
     @Test
     void preservesAnExistingMasterToken() throws Exception {
-        final String sessionKey = currentSession.get().getKey();
-        tokenHolder.setMasterToken(sessionKey, "existing-token");
+        final String sessionKey = this.currentSession.get().getKey();
+        this.tokenHolder.setMasterToken(sessionKey, "existing-token");
 
-        filter.doFilter(request, response, mock(FilterChain.class));
+        this.filter.doFilter(this.request, this.response, mock(FilterChain.class));
 
-        assertEquals("existing-token", tokenHolder.getToken(sessionKey).getMasterToken());
+        assertEquals("existing-token", this.tokenHolder.getToken(sessionKey).getMasterToken());
     }
 
     @Test
-    void acceptsAValidTokenOnAProtectedPage() throws Exception {
-        protectCurrentPage();
-        tokenHolder.setMasterToken(currentSession.get().getKey(), "valid-token");
-        when(request.getHeader("CSRF-TOKEN")).thenReturn("valid-token");
+    void doesNotRegenerateTokensAfterProtectedAjaxLogout() throws Exception {
+        final String key = prepareProtectedRequest();
+        when(this.request.getHeader("CSRF-TOKEN")).thenReturn("valid-token");
+
+        this.filter.doFilter(this.request, this.response, (req, res) -> {
+            assertEquals("valid-token", this.tokenHolder.getToken(key).getMasterToken());
+            invalidateCurrentSession();
+        });
+
+        assertNull(this.tokenHolder.getToken(key));
+        verify(this.response, never()).setHeader(eq("CSRF-TOKEN"), anyString());
+    }
+
+    @Test
+    void preservesRotationForProtectedNonAjaxRequests() throws Exception {
+        final String key = prepareProtectedRequest();
+        when(this.request.getParameter("CSRF-TOKEN")).thenReturn("valid-token");
+        when(this.request.getHeaders("X-Requested-With")).thenReturn(Collections.enumeration(Collections.emptyList()));
+
         final FilterChain chain = mock(FilterChain.class);
 
-        filter.doFilter(request, response, chain);
+        this.filter.doFilter(this.request, this.response, chain);
 
-        verify(chain).doFilter(eq(request), any(HttpServletResponse.class));
+        verify(chain).doFilter(eq(this.request), any(HttpServletResponse.class));
+        assertNotEquals("valid-token", this.tokenHolder.getToken(key).getMasterToken());
+        verify(this.response, never()).setHeader(eq("CSRF-TOKEN"), anyString());
     }
 
     @Test
     void rejectsAnInvalidTokenOnAProtectedPage() throws Exception {
-        protectCurrentPage();
-        tokenHolder.setMasterToken(currentSession.get().getKey(), "valid-token");
-        when(request.getHeader("CSRF-TOKEN")).thenReturn("invalid-token");
+        prepareProtectedRequest();
+        when(this.request.getHeader("CSRF-TOKEN")).thenReturn("invalid-token");
         final FilterChain chain = mock(FilterChain.class);
 
-        filter.doFilter(request, response, chain);
+        this.filter.doFilter(this.request, this.response, chain);
 
         verifyNoInteractions(chain);
     }
 
     @Test
     void rejectsAMissingTokenOnAProtectedPage() throws Exception {
-        protectCurrentPage();
-        tokenHolder.setMasterToken(currentSession.get().getKey(), "valid-token");
+        prepareProtectedRequest();
         final FilterChain chain = mock(FilterChain.class);
 
-        filter.doFilter(request, response, chain);
+        this.filter.doFilter(this.request, this.response, chain);
 
         verifyNoInteractions(chain);
     }
 
     @Test
     void leavesRequestsWithoutASessionUnchanged() throws Exception {
-        currentSession.set(null);
+        this.currentSession.set(null);
         final FilterChain chain = mock(FilterChain.class);
 
-        filter.doFilter(request, response, chain);
+        this.filter.doFilter(this.request, this.response, chain);
 
-        verify(chain).doFilter(request, response);
-        verify(extractor, never()).extractOrCreate(any());
-        verify(response, never()).setHeader(eq("CSRF-TOKEN"), anyString());
+        verify(chain).doFilter(this.request, this.response);
+        verify(this.extractor, never()).extractOrCreate(any());
+        verify(this.response, never()).setHeader(eq("CSRF-TOKEN"), anyString());
     }
 
     @Test
     void doesNotRecreateTokensAfterAnInvalidationAction() throws Exception {
-        protectCurrentPage();
-        final String sessionKey = currentSession.get().getKey();
-        tokenHolder.setMasterToken(sessionKey, "valid-token");
-        when(csrfGuard.getActions()).thenReturn(Collections.singletonList(new Invalidate()));
+        final String sessionKey = prepareProtectedRequest();
+        when(this.csrfGuard.getActions()).thenReturn(Collections.singletonList(new Invalidate()));
         final FilterChain chain = mock(FilterChain.class);
 
-        filter.doFilter(request, response, chain);
+        this.filter.doFilter(this.request, this.response, chain);
 
-        assertNull(tokenHolder.getToken(sessionKey));
+        assertNull(this.tokenHolder.getToken(sessionKey));
         verifyNoInteractions(chain);
-        verify(response, never()).setHeader(eq("CSRF-TOKEN"), anyString());
+        verify(this.response, never()).setHeader(eq("CSRF-TOKEN"), anyString());
     }
 
     @Test
     void preservesPageTokensForAnActiveSession() throws Exception {
         protectCurrentPage();
-        when(csrfGuard.isTokenPerPageEnabled()).thenReturn(true);
-        final String sessionKey = currentSession.get().getKey();
-        tokenHolder.setMasterToken(sessionKey, "master-token");
-        tokenHolder.setPageToken(sessionKey, "/session.jsp", "page-token");
-        when(request.getHeader("CSRF-TOKEN")).thenReturn("page-token");
+        when(this.csrfGuard.isTokenPerPageEnabled()).thenReturn(true);
+        final String sessionKey = this.currentSession.get().getKey();
+        this.tokenHolder.setMasterToken(sessionKey, "master-token");
+        this.tokenHolder.setPageToken(sessionKey, "/session.jsp", "page-token");
+        when(this.request.getHeader("CSRF-TOKEN")).thenReturn("page-token");
         final FilterChain chain = mock(FilterChain.class);
 
-        filter.doFilter(request, response, chain);
+        this.filter.doFilter(this.request, this.response, chain);
 
-        assertEquals("page-token", tokenHolder.getPageToken(sessionKey, "/session.jsp"));
-        verify(chain).doFilter(eq(request), any(HttpServletResponse.class));
+        assertEquals("page-token", this.tokenHolder.getPageToken(sessionKey, "/session.jsp"));
+        verify(chain).doFilter(eq(this.request), any(HttpServletResponse.class));
     }
 
     @Test
-    void doesNotRecreateTokensWhenAnotherRequestInvalidatesTheSession() throws Exception {
-        final String sessionKey = currentSession.get().getKey();
-        tokenHolder.setMasterToken(sessionKey, "old-token");
-        final ExecutorService executor = Executors.newSingleThreadExecutor();
-        try {
-            filter.doFilter(request, response, (req, res) -> {
-                try {
-                    executor.submit(this::invalidateCurrentSession).get(5, TimeUnit.SECONDS);
-                } catch (final Exception e) {
-                    throw new AssertionError(e);
-                }
-            });
+    void doesNotRetainTokensIfLogoutCompletesDuringSessionLookup() throws Exception {
+        final LogicalSession session = this.currentSession.get();
+        final String key = session.getKey();
+        this.tokenHolder.setMasterToken(key, "old-token");
 
-            assertNull(tokenHolder.getToken(sessionKey));
-        } finally {
-            executor.shutdownNow();
-        }
+        this.filter.doFilter(this.request, this.response, (req, res) -> {
+            doAnswer(invocation -> {
+                session.invalidate();
+                return session;
+            }).when(this.extractor).extract(this.request);
+        });
+
+        assertNull(this.tokenHolder.getToken(key));
+        verify(this.response, never()).setHeader(eq("CSRF-TOKEN"), anyString());
     }
 
     private LogicalSession newSession() {
         final LogicalSession session = mock(LogicalSession.class);
         final String sessionKey = UUID.randomUUID().toString();
-        sessionKeys.add(sessionKey);
+        this.sessionKeys.add(sessionKey);
         when(session.getKey()).thenReturn(sessionKey);
         doAnswer(invocation -> {
-            csrfGuard.onSessionDestroyed(session);
-            currentSession.compareAndSet(session, null);
+            when(session.isInvalidated()).thenReturn(true);
+            this.csrfGuard.onSessionDestroyed(session);
+            this.currentSession.compareAndSet(session, null);
             return null;
         }).when(session).invalidate();
         return session;
     }
 
     private void invalidateCurrentSession() {
-        currentSession.get().invalidate();
+        this.currentSession.get().invalidate();
+    }
+
+    private String prepareProtectedRequest() {
+        protectCurrentPage();
+        final String key = this.currentSession.get().getKey();
+        this.tokenHolder.setMasterToken(key, "valid-token");
+        return key;
     }
 
     private void protectCurrentPage() {
-        when(csrfGuard.getProtectedPages()).thenReturn(Collections.singleton("/session.jsp"));
+        when(this.csrfGuard.getProtectedPages()).thenReturn(Collections.singleton("/session.jsp"));
     }
 }

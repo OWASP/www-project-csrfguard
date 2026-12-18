@@ -58,6 +58,16 @@ public class ContainerSession implements LogicalSession {
     }
 
     @Override
+    public boolean isInvalidated() {
+        try {
+            this.httpSession.getCreationTime();
+            return false;
+        } catch (final IllegalStateException e) {
+            return true;
+        }
+    }
+
+    @Override
     public boolean areTokensGenerated() {
         return this.areTokensGenerated;
     }

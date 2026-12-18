@@ -117,6 +117,12 @@ public class CsrfGuardFilter implements Filter {
         final String requestURI = httpServletRequest.getRequestURI();
         final String generatedToken = csrfGuard.getTokenService().generateTokensIfAbsent(logicalSessionKey, httpServletRequest.getMethod(), requestURI);
 
+        // A concurrent logout may have removed the token before generation finished.
+        if (logicalSession.isInvalidated()) {
+            csrfGuard.getTokenHolder().remove(logicalSessionKey);
+            return;
+        }
+
         CsrfGuardUtils.addResponseTokenHeader(csrfGuard, httpServletRequest, interceptRedirectResponse, new TokenTO(Collections.singletonMap(requestURI, generatedToken)));
     }
 
