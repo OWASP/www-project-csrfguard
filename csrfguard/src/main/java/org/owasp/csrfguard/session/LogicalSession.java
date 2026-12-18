@@ -57,6 +57,13 @@ public interface LogicalSession {
     void invalidate();
 
     /**
+     * @return true only if the session is known to have been invalidated
+     */
+    default boolean isInvalidated() {
+        return false;
+    }
+
+    /**
      * @return whether the objects were generated or not.
      */
     boolean areTokensGenerated();

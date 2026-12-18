@@ -94,14 +94,12 @@ public class CsrfGuardFilter implements Filter {
                 handleNoSession(httpServletRequest, httpServletResponse, interceptRedirectResponse, filterChain, csrfGuard);
             }
         } else {
-            handleSession(httpServletRequest, interceptRedirectResponse, filterChain, logicalSession, csrfGuard);
+            handleSession(httpServletRequest, interceptRedirectResponse, filterChain, csrfGuard);
         }
     }
 
     private void handleSession(final HttpServletRequest httpServletRequest, final InterceptRedirectResponse interceptRedirectResponse, final FilterChain filterChain,
-                               final LogicalSession logicalSession, final CsrfGuard csrfGuard) throws IOException, ServletException {
-
-        final String logicalSessionKey = logicalSession.getKey();
+                               final CsrfGuard csrfGuard) throws IOException, ServletException {
 
         if (new CsrfValidator().isValid(httpServletRequest, interceptRedirectResponse)) {
             filterChain.doFilter(httpServletRequest, interceptRedirectResponse);
@@ -109,8 +107,21 @@ public class CsrfGuardFilter implements Filter {
             logInvalidRequest(httpServletRequest);
         }
 
+        // Application code or an error action may have invalidated or replaced the session.
+        final LogicalSession logicalSession = csrfGuard.getLogicalSessionExtractor().extract(httpServletRequest);
+        if (logicalSession == null) {
+            return;
+        }
+
+        final String logicalSessionKey = logicalSession.getKey();
         final String requestURI = httpServletRequest.getRequestURI();
         final String generatedToken = csrfGuard.getTokenService().generateTokensIfAbsent(logicalSessionKey, httpServletRequest.getMethod(), requestURI);
+
+        // A concurrent logout may have removed the token before generation finished.
+        if (logicalSession.isInvalidated()) {
+            csrfGuard.getTokenHolder().remove(logicalSessionKey);
+            return;
+        }
 
         CsrfGuardUtils.addResponseTokenHeader(csrfGuard, httpServletRequest, interceptRedirectResponse, new TokenTO(Collections.singletonMap(requestURI, generatedToken)));
     }
