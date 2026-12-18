@@ -12,6 +12,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Build with Maven
         run: mvn --batch-mode --update-snapshots verify
 
@@ -21,6 +26,6 @@ jobs:
         with:
           name: csrfguard-latest-test-application
           path: |
-            csrfguard-test/csrfguard-test-jsp/csrfguard-test-jsp-*SNAPSHOT.war
-            csrfguard-test/csrfguard-test-jsp/csrfguard-test-jsp-*SNAPSHOT-executable.jar
+            csrfguard-test/csrfguard-test-jsp/target/csrfguard-test-jsp-*SNAPSHOT.war
+            csrfguard-test/csrfguard-test-jsp/target/csrfguard-test-jsp-*SNAPSHOT-executable.jar
           retention-days: 3
